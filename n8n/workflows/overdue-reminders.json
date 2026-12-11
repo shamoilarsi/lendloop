@@ -1,0 +1,175 @@
+{
+  "id": "lendloopOverdue1",
+  "name": "LendLoop \u00b7 Overdue reminders",
+  "nodes": [
+    {
+      "id": "7c92f966-88ec-5346-b38a-64f9ed22ad24",
+      "name": "Every morning",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        -100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "aa00c9a3-632c-5105-adea-f63514778bf5",
+      "name": "Run now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        100
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7720befa-6683-5c97-a40e-4bb3ef750071",
+      "name": "Sign request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// A GET has no body, so the signature covers `${timestamp}.` only.\nconst crypto = require('crypto');\nconst timestamp = String(Date.now());\nconst signature = crypto.createHmac('sha256', $env.N8N_TO_CONVEX_SECRET).update(`${timestamp}.`).digest('hex');\nreturn [{ json: { timestamp, signature } }];\n"
+      }
+    },
+    {
+      "id": "50fdc01d-d0a9-55d8-9203-deb38f952a7d",
+      "name": "Fetch overdue loans",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "url": "={{ $env.CONVEX_SITE_URL }}/n8n/overdue-loans",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "x-lendloop-timestamp",
+              "value": "={{ $json.timestamp }}"
+            },
+            {
+              "name": "x-lendloop-signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "id": "0b15b0bd-fb3d-5e80-9466-b6ca00359a9e",
+      "name": "Compose reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const loan = $json;\nreturn {\n  to: loan.borrowerEmail,\n  subject: `Overdue: please return ${loan.toolName}`,\n  text: `Hi ${loan.borrowerName},\\n\\nYour loan of ${loan.toolName} was due back on ${loan.endDate}. Please return it to the lender as soon as you can.`,\n  loanId: loan.loanId,\n  key: loan.key, // one per loan per day, so a re-run never sends a second reminder\n  kind: 'overdue_reminder',\n};\n",
+        "mode": "runOnceForEachItem"
+      }
+    },
+    {
+      "id": "455d0587-c5d0-5399-94b4-4da25e7c5fd5",
+      "name": "Deliver",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "lendloopDeliver1",
+          "mode": "id"
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Every morning": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run now": {
+      "main": [
+        [
+          {
+            "node": "Sign request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign request": {
+      "main": [
+        [
+          {
+            "node": "Fetch overdue loans",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch overdue loans": {
+      "main": [
+        [
+          {
+            "node": "Compose reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compose reminder": {
+      "main": [
+        [
+          {
+            "node": "Deliver",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "lendloopErrors01"
+  },
+  "active": false,
+  "pinData": {}
+}

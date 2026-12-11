@@ -1,0 +1,8 @@
+# Only webhook paths are public; the n8n editor stays on localhost:5678.
+on_http_request:
+  - expressions:
+      - "!(req.url.path.startsWith('/webhook/') || req.url.path.startsWith('/webhook-test/'))"
+    actions:
+      - type: custom-response
+        config:
+          status_code: 404
